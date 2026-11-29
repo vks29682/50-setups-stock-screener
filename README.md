@@ -1,0 +1,1 @@
+# 50-setups-stock-screener
