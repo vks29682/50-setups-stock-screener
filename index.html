@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Live Setup Screener — Swing Breakout &amp; FVG</title>
+<style>
+  :root{--bg:#0e1116;--card:#161b22;--line:#262d38;--tx:#d8dee9;--mut:#8b96a5;--up:#2fbf84;--dn:#ef5b6b;--ac:#6ea8fe;--warn:#e5b44c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+  .mono,td.n,input,select,button{font-family:ui-monospace,Menlo,Consolas,monospace}
+  header{padding:18px 20px 8px}
+  h1{margin:0;font-size:18px}
+  header p{margin:4px 0 0;color:var(--mut);font-size:12.5px}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;padding:10px 20px;align-items:end;border-bottom:1px solid var(--line)}
+  label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--mut)}
+  input,select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:13px}
+  input[type=number]{width:110px}
+  button{background:var(--ac);color:#0b1220;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:13px}
+  button.ghost{background:var(--card);color:var(--tx);border:1px solid var(--line)}
+  button:disabled{opacity:.5;cursor:wait}
+  :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+  #status{padding:8px 20px;color:var(--mut);font-size:12.5px;min-height:34px}
+  #status b{color:var(--tx)}
+  .wrap{padding:0 20px 30px;overflow-x:auto}
+  table{width:100%;border-collapse:collapse;min-width:980px}
+  th{text-align:left;font-size:11.5px;color:var(--mut);font-weight:600;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td.n{text-align:left;font-variant-numeric:tabular-nums}
+  tr:hover td{background:#12161d}
+  .up{color:var(--up)}.dn{color:var(--dn)}.warn{color:var(--warn)}
+  .tag{padding:2px 8px;border-radius:99px;font-size:11.5px;border:1px solid var(--line)}
+  .tag.up{border-color:#2fbf8455;background:#2fbf8414}.tag.dn{border-color:#ef5b6b55;background:#ef5b6b14}
+  .empty{padding:40px 8px;color:var(--mut)}
+  .note{margin:0 20px 14px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--mut);font-size:12.5px;background:var(--card)}
+  dialog{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:12px;padding:16px;width:min(900px,95vw)}
+  dialog::backdrop{background:#000a}
+  canvas{width:100%;height:340px;display:block;background:#0e1116;border-radius:8px}
+  .row{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px}
+  .legend{font-size:12px;color:var(--mut);margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Live Setup Screener — Swing Breakout &amp; Fair Value Gap</h1>
+  <p>Real OHLC candles from Yahoo Finance. Setups are detected from the candles in your browser; nothing is hardcoded.</p>
+</header>
+
+<div class="bar">
+  <label>Market
+    <select id="market"><option value="nse">NSE (30 large caps)</option><option value="us">US (10 large caps)</option></select>
+  </label>
+  <label>Timeframe
+    <select id="tf"><option value="15m">15m</option><option value="1H">1H</option><option value="1D" selected>1D</option><option value="1W">1W</option></select>
+  </label>
+  <label>Setup
+    <select id="setup"><option value="all">All</option><option value="Breakout">Swing breakout</option><option value="FVG">FVG retest</option></select>
+  </label>
+  <label>Bias
+    <select id="bias"><option value="all">All</option><option value="Bullish">Bullish</option><option value="Bearish">Bearish</option></select>
+  </label>
+  <label>Target R (your plan)
+    <input id="rr" type="number" min="1" max="10" step="0.5" value="3" />
+  </label>
+  <label>Capital
+    <input id="cap" type="number" min="1000" step="10000" value="500000" />
+  </label>
+  <label>Risk %
+    <input id="risk" type="number" min="0.1" max="5" step="0.25" value="1" />
+  </label>
+  <button id="scan">Scan now</button>
+  <button id="csv" class="ghost">Export CSV</button>
+</div>
+<div id="status">Click <b>Scan now</b> to fetch candles and look for setups.</div>
+<div class="note">Target R is the reward multiple you plan to trade (TP = entry ± R × risk). It is a plan, not a prediction. Yahoo data can be delayed about 15 minutes for NSE, and the latest candle may still be forming. Educational tool, not investment advice.</div>
+
+<div class="wrap">
+  <table>
+    <thead><tr>
+      <th>Symbol</th><th>Setup</th><th>Bias</th><th>Last</th><th>Entry</th><th>Stop loss</th><th>Target</th>
+      <th>R:R</th><th>Qty</th><th>Position value</th><th>Risk</th><th>Reward</th><th>Candle time</th><th></th>
+    </tr></thead>
+    <tbody id="rows"><tr><td colspan="14" class="empty">No scan yet.</td></tr></tbody>
+  </table>
+</div>
+
+<dialog id="dlg">
+  <div class="row"><strong id="dt"></strong><button class="ghost" id="dclose">Close</button></div>
+  <canvas id="cv"></canvas>
+  <div class="legend"><span class="up">green line = target</span> · <span style="color:#6ea8fe">blue = entry</span> · <span class="dn">red = stop loss</span> · shaded box = FVG zone</div>
+</dialog>
+
+<script>
+const LISTS = {
+  nse: ["RELIANCE","TCS","HDFCBANK","ICICIBANK","INFY","SBIN","BHARTIARTL","ITC","LT","KOTAKBANK","AXISBANK","HINDUNILVR","BAJFINANCE","MARUTI","SUNPHARMA","TITAN","ULTRACEMCO","WIPRO","HCLTECH","ADANIENT","TATAMOTORS","NTPC","ONGC","POWERGRID","M&M","ASIANPAINT","COALINDIA","JSWSTEEL","TATASTEEL","TECHM"].map(s => s + ".NS"),
+  us: ["AAPL","MSFT","NVDA","AMZN","GOOGL","META","TSLA","AMD","JPM","NFLX"],
+};
+const TF = { "15m": { i: "15m", r: "5d" }, "1H": { i: "60m", r: "1mo" }, "1D": { i: "1d", r: "6mo" }, "1W": { i: "1wk", r: "2y" } };
+const $ = id => document.getElementById(id);
+let signals = [], store = {}; // store: symbol -> candles
+
+/* ---------- indicators ---------- */
+function atr(c, p = 14) {
+  let s = 0, n = 0;
+  for (let i = Math.max(1, c.length - p); i < c.length; i++) {
+    s += Math.max(c[i].h - c[i].l, Math.abs(c[i].h - c[i - 1].c), Math.abs(c[i].l - c[i - 1].c)); n++;
+  }
+  return n ? s / n : 0;
+}
+function pivots(c, n = 3) { // confirmed swing highs/lows (n bars each side)
+  const H = [], L = [];
+  for (let i = n; i < c.length - n; i++) {
+    let h = true, l = true;
+    for (let k = 1; k <= n; k++) {
+      if (c[i].h <= c[i - k].h || c[i].h <= c[i + k].h) h = false;
+      if (c[i].l >= c[i - k].l || c[i].l >= c[i + k].l) l = false;
+    }
+    if (h) H.push(i); if (l) L.push(i);
+  }
+  return { H, L };
+}
+
+/* ---------- setup detection ---------- */
+function detectBreakout(c, a) {
+  const last = c.length - 1, out = [], { H, L } = pivots(c);
+  // Bullish: close breaks above a recent swing high within the last 3 bars (fresh break)
+  for (const idx of H.slice(-3).reverse()) {
+    const lvl = c[idx].h;
+    let j = -1;
+    for (let k = idx + 1; k <= last; k++) if (c[k].c > lvl) { j = k; break; }
+    if (j >= 0 && j >= last - 2) {
+      const entry = c[last].c;
+      let sl = Math.min(...c.slice(Math.max(0, j - 1)).map(x => x.l)) - 0.1 * a;
+      sl = Math.min(sl, entry - 0.5 * a);
+      out.push({ setup: "Swing Breakout", bias: "Bullish", entry, sl, level: lvl, note: "Close above swing high " + lvl.toFixed(2) });
+      break;
+    }
+  }
+  // Bearish: close breaks below a recent swing low
+  for (const idx of L.slice(-3).reverse()) {
+    const lvl = c[idx].l;
+    let j = -1;
+    for (let k = idx + 1; k <= last; k++) if (c[k].c < lvl) { j = k; break; }
+    if (j >= 0 && j >= last - 2) {
+      const entry = c[last].c;
+      let sl = Math.max(...c.slice(Math.max(0, j - 1)).map(x => x.h)) + 0.1 * a;
+      sl = Math.max(sl, entry + 0.5 * a);
+      out.push({ setup: "Swing Breakdown", bias: "Bearish", entry, sl, level: lvl, note: "Close below swing low " + lvl.toFixed(2) });
+      break;
+    }
+  }
+  return out;
+}
+
+function detectFVG(c, a) {
+  const last = c.length - 1, out = [];
+  let gotBull = false, gotBear = false;
+  for (let i = last - 1; i >= Math.max(2, last - 40) && !(gotBull && gotBear); i--) {
+    // Bullish FVG: low of candle 3 above high of candle 1
+    if (!gotBull && c[i].l > c[i - 2].h && c[i].l - c[i - 2].h >= 0.3 * a) {
+      const bot = c[i - 2].h, top = c[i].l;
+      const after = c.slice(i + 1);
+      const filled = after.some(x => x.l <= bot);
+      const retest = c[last].l <= top && c[last].c >= bot;
+      if (!filled && retest) {
+        gotBull = true;
+        out.push({ setup: "FVG Retest", bias: "Bullish", entry: c[last].c, sl: bot - 0.25 * a, zone: [bot, top, i - 2], note: `Bull FVG ${bot.toFixed(2)}–${top.toFixed(2)}` });
+      }
+    }
+    // Bearish FVG: high of candle 3 below low of candle 1
+    if (!gotBear && c[i].h < c[i - 2].l && c[i - 2].l - c[i].h >= 0.3 * a) {
+      const top = c[i - 2].l, bot = c[i].h;
+      const after = c.slice(i + 1);
+      const filled = after.some(x => x.h >= top);
+      const retest = c[last].h >= bot && c[last].c <= top;
+      if (!filled && retest) {
+        gotBear = true;
+        out.push({ setup: "FVG Retest", bias: "Bearish", entry: c[last].c, sl: top + 0.25 * a, zone: [bot, top, i - 2], note: `Bear FVG ${bot.toFixed(2)}–${top.toFixed(2)}` });
+      }
+    }
+  }
+  return out;
+}
+
+/* ---------- fetching ---------- */
+async function getCandles(sym, tf) {
+  const r = await fetch(`/api/candles?symbol=${encodeURIComponent(sym)}&interval=${TF[tf].i}&range=${TF[tf].r}`);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || "fetch failed");
+  return j;
+}
+
+async function scan() {
+  const btn = $("scan"), tf = $("tf").value, list = LISTS[$("market").value];
+  btn.disabled = true; signals = []; store = {};
+  const failed = []; let done = 0, idx = 0;
+  const setStatus = () => $("status").innerHTML = `Scanning <b>${done}/${list.length}</b>… found <b>${signals.length}</b> setups`;
+  setStatus();
+  async function worker() {
+    while (idx < list.length) {
+      const sym = list[idx++];
+      try {
+        const d = await getCandles(sym, tf);
+        const c = d.candles;
+        if (c.length < 30) throw new Error("not enough candles");
+        store[sym] = c;
+        const a = atr(c);
+        for (const s of [...detectBreakout(c, a), ...detectFVG(c, a)]) {
+          signals.push({ symbol: sym, cur: d.currency, price: d.price, t: c[c.length - 1].t, atr: a, ...s });
+        }
+      } catch (e) { failed.push(sym); }
+      done++; setStatus();
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  btn.disabled = false;
+  $("status").innerHTML = `Scan finished at <b>${new Date().toLocaleTimeString("en-IN")}</b> — <b>${signals.length}</b> setups in ${list.length - failed.length} symbols` +
+    (failed.length ? ` · <span class="warn">failed: ${failed.join(", ")}</span>` : "");
+  render();
+}
+
+/* ---------- plan numbers + table ---------- */
+function plan(s) {
+  const R = parseFloat($("rr").value) || 3, cap = parseFloat($("cap").value) || 0, rp = parseFloat($("risk").value) || 0;
+  const bull = s.bias === "Bullish";
+  const riskU = Math.abs(s.entry - s.sl);
+  const tp = bull ? s.entry + R * riskU : s.entry - R * riskU;
+  const budget = cap * rp / 100;
+  const qty = riskU > 0 ? Math.floor(budget / riskU) : 0;
+  return { R, riskU, tp, qty, pos: qty * s.entry, risk: qty * riskU, reward: qty * R * riskU };
+}
+const fp = (v, cur) => (cur === "INR" ? "₹" : cur === "USD" ? "$" : "") + v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fm = v => Math.round(v).toLocaleString("en-IN");
+
+function visible() {
+  const st = $("setup").value, b = $("bias").value;
+  return signals.filter(s => (st === "all" || (st === "Breakout" ? /Break/.test(s.setup) : s.setup === "FVG Retest")) && (b === "all" || s.bias === b));
+}
+
+function render() {
+  const list = visible(), cap = parseFloat($("cap").value) || 0;
+  const tb = $("rows");
+  if (!list.length) { tb.innerHTML = `<tr><td colspan="14" class="empty">No setups match right now. That is normal: clean setups are rare. Try another timeframe or market.</td></tr>`; return; }
+  tb.innerHTML = list.map((s, i) => {
+    const p = plan(s), cls = s.bias === "Bullish" ? "up" : "dn";
+    return `<tr>
+      <td class="n"><b>${s.symbol}</b></td>
+      <td>${s.setup}<div style="color:var(--mut);font-size:11.5px">${s.note}</div></td>
+      <td><span class="tag ${cls}">${s.bias}</span></td>
+      <td class="n">${fp(s.price ?? s.entry, s.cur)}</td>
+      <td class="n">${fp(s.entry, s.cur)}</td>
+      <td class="n dn">${fp(s.sl, s.cur)}</td>
+      <td class="n up">${fp(p.tp, s.cur)}</td>
+      <td class="n">1 : ${p.R.toFixed(1)}</td>
+      <td class="n">${p.qty.toLocaleString("en-IN")}</td>
+      <td class="n ${p.pos > cap ? "warn" : ""}" title="${p.pos > cap ? "Exceeds capital: needs leverage/margin" : ""}">${fm(p.pos)}</td>
+      <td class="n dn">-${fm(p.risk)}</td>
+      <td class="n up">+${fm(p.reward)}</td>
+      <td class="n" style="color:var(--mut)">${new Date(s.t).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</td>
+      <td><button class="ghost" data-i="${signals.indexOf(s)}">Chart</button></td>
+    </tr>`;
+  }).join("");
+}
+
+/* ---------- chart dialog ---------- */
+function drawChart(s) {
+  const c = store[s.symbol].slice(-70), off = store[s.symbol].length - c.length, p = plan(s);
+  const cv = $("cv"), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const vals = [s.entry, s.sl, p.tp, ...c.map(x => x.h), ...c.map(x => x.l)];
+  const hi = Math.max(...vals), lo = Math.min(...vals), pad = (hi - lo) * 0.04;
+  const Y = v => H - 18 - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * (H - 28);
+  const bw = (W - 70) / c.length, X = i => 8 + i * bw + bw / 2;
+  if (s.zone) {
+    const x0 = Math.max(0, s.zone[2] - off);
+    g.fillStyle = s.bias === "Bullish" ? "#2fbf8426" : "#ef5b6b26";
+    g.fillRect(X(x0), Y(s.zone[1]), W - 62 - X(x0), Y(s.zone[0]) - Y(s.zone[1]));
+  }
+  c.forEach((k, i) => {
+    const up = k.c >= k.o; g.strokeStyle = g.fillStyle = up ? "#2fbf84" : "#ef5b6b";
+    g.beginPath(); g.moveTo(X(i), Y(k.h)); g.lineTo(X(i), Y(k.l)); g.stroke();
+    const top = Y(Math.max(k.o, k.c)), h = Math.max(1, Math.abs(Y(k.o) - Y(k.c)));
+    g.fillRect(X(i) - bw * 0.35, top, bw * 0.7, h);
+  });
+  [[p.tp, "#2fbf84", "TP"], [s.entry, "#6ea8fe", "Entry"], [s.sl, "#ef5b6b", "SL"]].forEach(([v, col, lb]) => {
+    g.strokeStyle = col; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(W - 60, Y(v)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = col; g.font = "11px ui-monospace,monospace"; g.fillText(lb + " " + v.toFixed(2), W - 58, Y(v) + 4);
+  });
+}
+$("rows").addEventListener("click", e => {
+  const b = e.target.closest("button[data-i]"); if (!b) return;
+  const s = signals[+b.dataset.i];
+  $("dt").textContent = `${s.symbol} · ${s.setup} · ${s.bias}`;
+  $("dlg").showModal(); drawChart(s);
+});
+$("dclose").onclick = () => $("dlg").close();
+
+/* ---------- csv + live re-render of sizing ---------- */
+$("csv").onclick = () => {
+  const list = visible(); if (!list.length) return;
+  const rows = list.map(s => { const p = plan(s); return [s.symbol, s.setup, s.bias, s.entry.toFixed(2), s.sl.toFixed(2), p.tp.toFixed(2), "1:" + p.R, p.qty, p.pos.toFixed(0), p.risk.toFixed(0), p.reward.toFixed(0), new Date(s.t).toISOString()].join(","); });
+  const csv = ["Symbol,Setup,Bias,Entry,SL,TP,RR,Qty,PositionValue,Risk,Reward,CandleTime", ...rows].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "setups.csv"; a.click();
+};
+$("scan").onclick = scan;
+["rr", "cap", "risk", "setup", "bias"].forEach(id => $(id).addEventListener("input", () => signals.length && render()));
+</script>
+</body>
+</html>
